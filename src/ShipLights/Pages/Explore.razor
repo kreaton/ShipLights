@@ -1,0 +1,127 @@
+@page "/explore"
+@using System.Globalization
+
+<PageTitle>Explore · Ship Lights</PageTitle>
+
+<h1>Explore</h1>
+<p class="lede">Pick a vessel and walk round her: drag the slider to see which lights show from each direction.</p>
+
+<div class="explore-controls">
+    <label>
+        Vessel
+        <select @bind="kind" @bind:after="Rebuild">
+            @foreach (var k in Kinds.All)
+            {
+                <option value="@k.Kind">@k.Name</option>
+            }
+        </select>
+    </label>
+    <label>
+        Length <b>@length.ToString("0", CultureInfo.InvariantCulture) m</b>
+        <input type="range" min="@Info.MinLength" max="@Info.MaxLength" step="1" @bind="length" @bind:event="oninput" @bind:after="Rebuild" />
+    </label>
+    @if (kind == VesselKind.Sailing)
+    {
+        <label>
+            Lights
+            <select @bind="variant" @bind:after="Rebuild">
+                <option value="0">Sidelights and sternlight</option>
+                <option value="1" disabled="@(length >= 20)">Masthead tricolour (under 20 m)</option>
+                <option value="2">With red over green</option>
+            </select>
+        </label>
+    }
+    @if (kind == VesselKind.Trawler && length < 50)
+    {
+        <label class="check"><input type="checkbox" @bind="trawlerMasthead" @bind:after="Rebuild" /> Optional masthead light</label>
+    }
+    @if (kind == VesselKind.Towing)
+    {
+        <label>
+            Tow <b>@tow.ToString("0", CultureInfo.InvariantCulture) m</b>
+            <input type="range" min="60" max="400" step="10" @bind="tow" @bind:event="oninput" @bind:after="Rebuild" />
+        </label>
+    }
+    @if (kind == VesselKind.Dredger)
+    {
+        <label>
+            Obstruction
+            <select @bind="obstruction" @bind:after="Rebuild">
+                <option value="1">Starboard side</option>
+                <option value="-1">Port side</option>
+            </select>
+        </label>
+    }
+    @if (Info.CanStop)
+    {
+        <label class="check"><input type="checkbox" @bind="makingWay" @bind:after="Rebuild" /> Making way</label>
+    }
+    <label class="check"><input type="checkbox" @bind="labels" /> Name the lights</label>
+</div>
+
+<div class="explore-aspect">
+    <label class="wide">
+        You are <b>@Rules.Aspect(theta)</b>
+        <input type="range" min="0" max="359" step="1" @bind="theta" @bind:event="oninput" />
+    </label>
+    <div class="quick">
+        @foreach (var (name, t) in Quick)
+        {
+            <button class="chip @(Math.Abs(Angles.Signed(theta - t)) < 1 ? "on" : "")" @onclick="() => theta = t">@name</button>
+        }
+    </div>
+</div>
+
+<div class="explore-grid">
+    <LightScene Picture="Projection.Of(vessel, theta)" Labels="labels" />
+    <TopView Scenario="Situation" Tracks="false" HerInfo="false" />
+</div>
+
+<div class="card info">
+    <h2>@Info.Name <span class="rule">@Info.Rule</span></h2>
+    <p>@Info.Lights</p>
+    <p class="hint">@Info.Hint</p>
+</div>
+
+@code {
+    private VesselKind kind = VesselKind.Power;
+    private double length = 30;
+    private int variant;
+    private bool trawlerMasthead;
+    private double tow = 150;
+    private int obstruction = 1;
+    private bool makingWay = true;
+    private bool labels = true;
+    private double theta = 330;
+    private Vessel vessel = new(VesselKind.Power, 30, true);
+
+    private KindInfo Info => Kinds.Of(kind);
+
+    private static readonly (string, double)[] Quick =
+    [
+        ("Ahead", 0), ("Starboard bow", 40), ("Starboard beam", 90), ("Starboard quarter", 140), ("Astern", 180),
+        ("Port quarter", 220), ("Port beam", 270), ("Port bow", 320),
+    ];
+
+    // Seen from you, looking straight ahead at her: she bears 000° relative and heads 180° − θ.
+    private Scenario Situation => new(vessel, 0, 0, 0, Angles.Norm(180 - theta), 0, 1, Encounter.HeadOn);
+
+    protected override void OnInitialized() => Rebuild();
+
+    private void Rebuild()
+    {
+        length = Math.Clamp(length, Info.MinLength, Info.MaxLength);
+        if (kind == VesselKind.Sailing && variant == 1 && length >= 20) variant = 0;
+        var makingWay = this.makingWay || !Info.CanStop;
+        var v = kind switch
+        {
+            VesselKind.Power => new Vessel(kind, length, true, Variant: length < 12 ? 1 : 0),
+            VesselKind.Sailing => new Vessel(kind, length, true, Variant: variant),
+            VesselKind.Trawler => new Vessel(kind, length, makingWay, Variant: trawlerMasthead || length >= 50 ? 1 : 0),
+            VesselKind.Towing => new Vessel(kind, length, true, TowLength: tow, TowedLength: 60),
+            VesselKind.Dredger => new Vessel(kind, length, makingWay, ObstructionSide: obstruction),
+            _ => new Vessel(kind, length, makingWay),
+        };
+        vessel = v;
+    }
+}

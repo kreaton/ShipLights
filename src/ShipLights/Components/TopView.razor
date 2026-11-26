@@ -1,0 +1,140 @@
+@using System.Globalization
+@using System.Net
+@using System.Text
+@* Plan view, head-up: you at the centre pointing up, her at her relative bearing, with the arcs her lights show over. *@
+@((MarkupString)Render())
+
+@code {
+    [Parameter, EditorRequired] public Scenario Scenario { get; set; } = default!;
+
+    /// <summary>Draw the arcs of her lights (gives the answer away, so only after answering).</summary>
+    [Parameter] public bool Sectors { get; set; } = true;
+
+    /// <summary>Draw both tracks to the closest point of approach.</summary>
+    [Parameter] public bool Tracks { get; set; } = true;
+
+    /// <summary>Show her heading and speed in the corner.</summary>
+    [Parameter] public bool HerInfo { get; set; } = true;
+
+    private static int counter;
+    private readonly string id = "tv" + Interlocked.Increment(ref counter);
+
+    private static string F(double d) => d.ToString("0.#", CultureInfo.InvariantCulture);
+    private static double Sin(double deg) => Math.Sin(Angles.Rad(deg));
+    private static double Cos(double deg) => Math.Cos(Angles.Rad(deg));
+
+    private static string Hull(double l, double w) =>
+        $"M0,{F(-l / 2)} C{F(w / 2)},{F(-l / 4)} {F(w / 2)},{F(-l / 8)} {F(w / 2)},{F(l / 8)} L{F(w / 2)},{F(l / 2)} " +
+        $"L{F(-w / 2)},{F(l / 2)} L{F(-w / 2)},{F(l / 8)} C{F(-w / 2)},{F(-l / 8)} {F(-w / 2)},{F(-l / 4)} 0,{F(-l / 2)} Z";
+
+    // Wedge from `from` clockwise through `span` degrees, bow up (−y).
+    private static string Wedge(double from, double span, double r)
+    {
+        var (x1, y1) = (r * Sin(from), -r * Cos(from));
+        var (x2, y2) = (r * Sin(from + span), -r * Cos(from + span));
+        return $"M0,0 L{F(x1)},{F(y1)} A{F(r)},{F(r)} 0 {(span > 180 ? 1 : 0)} 1 {F(x2)},{F(y2)} Z";
+    }
+
+    private string Render()
+    {
+        const double w = 420, h = 420, cx = 210, cy = 240, radius = 150;
+        var s = Scenario;
+        var v = s.Vessel;
+        var rel = s.RelativeBearing;
+        var hx = cx + radius * Sin(rel);
+        var hy = cy - radius * Cos(rel);
+        var rh = Angles.Norm(s.Heading - s.OwnCourse);
+        var k = radius / Math.Max(s.Range, 0.1); // px per nautical mile
+
+        var sb = new StringBuilder();
+        sb.Append($"<svg class=\"topview\" viewBox=\"0 0 {F(w)} {F(h)}\" role=\"img\" aria-label=\"Plan view of the situation\">");
+        sb.Append($"<defs><clipPath id=\"{id}-clip\"><rect width=\"{F(w)}\" height=\"{F(h)}\" rx=\"14\"/></clipPath>")
+          .Append($"<marker id=\"{id}-arrow\" viewBox=\"0 0 10 10\" refX=\"8\" refY=\"5\" markerWidth=\"6\" markerHeight=\"6\" orient=\"auto-start-reverse\"><path d=\"M0,0 L10,5 L0,10 z\" fill=\"#9fc3e6\"/></marker></defs>");
+        sb.Append($"<g clip-path=\"url(#{id}-clip)\">");
+        sb.Append($"<rect width=\"{F(w)}\" height=\"{F(h)}\" fill=\"#06182a\"/>");
+        foreach (var r in new[] { radius / 2, radius, radius * 1.5 })
+            sb.Append($"<circle cx=\"{F(cx)}\" cy=\"{F(cy)}\" r=\"{F(r)}\" fill=\"none\" stroke=\"#10304d\" stroke-width=\"1\"/>");
+        // Your heading line.
+        sb.Append($"<line x1=\"{F(cx)}\" y1=\"{F(cy)}\" x2=\"{F(cx)}\" y2=\"0\" stroke=\"#143a5c\" stroke-width=\"1\" stroke-dasharray=\"2 4\"/>");
+
+        // Line of sight.
+        sb.Append($"<line x1=\"{F(cx)}\" y1=\"{F(cy)}\" x2=\"{F(hx)}\" y2=\"{F(hy)}\" stroke=\"#5f86ad\" stroke-width=\"1.2\" stroke-dasharray=\"5 5\"/>");
+
+        // Tracks to the closest point of approach.
+        string? cpaText = null;
+        if (Tracks)
+        {
+            var (hours, dist) = s.Cpa();
+            var herSpeed = v.Moving ? s.Speed : 0;
+            var t = double.IsInfinity(hours) ? 0.2 : Math.Clamp(hours, 0.05, 1.5);
+            var ox = cx; var oy = cy - s.OwnSpeed * t * k;
+            sb.Append($"<line x1=\"{F(cx)}\" y1=\"{F(cy)}\" x2=\"{F(ox)}\" y2=\"{F(oy)}\" stroke=\"#9fc3e6\" stroke-width=\"1.6\" stroke-dasharray=\"7 5\" marker-end=\"url(#{id}-arrow)\"/>");
+            if (herSpeed > 0)
+            {
+                var ex = hx + herSpeed * t * k * Sin(rh);
+                var ey = hy - herSpeed * t * k * Cos(rh);
+                sb.Append($"<line x1=\"{F(hx)}\" y1=\"{F(hy)}\" x2=\"{F(ex)}\" y2=\"{F(ey)}\" stroke=\"#9fc3e6\" stroke-width=\"1.6\" stroke-dasharray=\"7 5\" marker-end=\"url(#{id}-arrow)\"/>");
+            }
+            if (!double.IsInfinity(hours) && hours > 0)
+            {
+                cpaText = dist < 0.1
+                    ? $"Collision in about {hours * 60:0} min if nobody acts"
+                    : $"Closest approach {dist:0.0} nm in {hours * 60:0} min";
+                if (dist < 0.1)
+                    sb.Append($"<text x=\"{F(ox)}\" y=\"{F(oy - 8)}\" text-anchor=\"middle\" class=\"tv-x\">✕</text>");
+            }
+        }
+
+        // Her: arcs, tow, hull.
+        var herLen = Math.Clamp(12 + v.Length * 0.12, 14, 46);
+        sb.Append($"<g transform=\"translate({F(hx)},{F(hy)}) rotate({F(rh)})\">");
+        if (Sectors)
+        {
+            var lights = LightPlan.For(v).Where(l => !l.Name.StartsWith("Tow:")).ToList();
+            foreach (var arc in lights.Where(l => !l.AllRound).DistinctBy(l => (l.Colour, l.From, l.Span)))
+            {
+                var r = arc.Colour == LightColour.Yellow ? 44 : arc.Span > 200 ? 68 : 56;
+                var col = LightScene.Hex(arc.Colour);
+                sb.Append($"<path d=\"{Wedge(arc.From, arc.Span, r)}\" fill=\"{col}\" fill-opacity=\".2\" stroke=\"{col}\" stroke-opacity=\".75\" stroke-width=\"1\"/>");
+            }
+            var ring = 76.0;
+            foreach (var l in lights.Where(l => l.AllRound).Take(7))
+            {
+                sb.Append($"<circle r=\"{F(ring)}\" fill=\"none\" stroke=\"{LightScene.Hex(l.Colour)}\" stroke-opacity=\".7\" stroke-width=\"1.6\" stroke-dasharray=\"{(l.Flashing ? "2 3" : "6 4")}\"/>");
+                ring += 5;
+            }
+        }
+        if (v.Kind == VesselKind.Towing)
+        {
+            var towPx = 52.0;
+            var towedLen = Math.Clamp(herLen * v.TowedLength / v.Length, 10, 30);
+            sb.Append($"<line x1=\"0\" y1=\"{F(herLen / 2)}\" x2=\"0\" y2=\"{F(herLen / 2 + towPx)}\" stroke=\"#c9d9ea\" stroke-width=\"1\" stroke-dasharray=\"3 2\"/>");
+            sb.Append($"<path transform=\"translate(0,{F(herLen / 2 + towPx + towedLen / 2)})\" d=\"{Hull(towedLen, towedLen / 3)}\" fill=\"#5d7f9f\" stroke=\"#c9d9ea\" stroke-width=\"1\"/>");
+        }
+        sb.Append($"<path d=\"{Hull(herLen, herLen / (v.Kind == VesselKind.Sailing ? 3.6 : 3.1))}\" fill=\"#8fb3d9\" stroke=\"#e2eefa\" stroke-width=\"1\"/>");
+        if (v.Kind == VesselKind.Sailing)
+            sb.Append($"<path d=\"M0,{F(-herLen * 0.25)} Q{F(herLen * 0.22)},{F(herLen * 0.05)} 0,{F(herLen * 0.32)}\" fill=\"none\" stroke=\"#e2eefa\" stroke-width=\"1.4\"/>");
+        sb.Append("</g>");
+
+        // You.
+        sb.Append($"<path transform=\"translate({F(cx)},{F(cy)})\" d=\"{Hull(30, 10)}\" fill=\"#ffd166\" stroke=\"#fff3c4\" stroke-width=\"1\"/>");
+
+        // North arrow, top right: north is at −(your course) in a head-up picture.
+        sb.Append($"<g transform=\"translate({F(w - 34)},34) rotate({F(-s.OwnCourse)})\"><circle r=\"18\" fill=\"#0b2540\" stroke=\"#2a5880\"/>")
+          .Append("<path d=\"M0,-14 L5,4 L0,0 L-5,4 Z\" fill=\"#e9f2fb\"/><text y=\"-17\" text-anchor=\"middle\" class=\"tv-n\" transform=\"rotate(0)\">N</text></g>");
+
+        // Captions.
+        var herLine = !HerInfo ? null
+            : v.Moving ? $"Her: heading {Angles.Three(s.Heading)}, {s.Speed.ToString("0.#", CultureInfo.InvariantCulture)} kn"
+            : v.Info.CanMove ? $"Her: heading {Angles.Three(s.Heading)}, not making way"
+            : $"Her: heading {Angles.Three(s.Heading)}, {(v.Kind == VesselKind.Aground ? "aground" : "at anchor")}";
+        if (herLine is not null) sb.Append($"<text x=\"14\" y=\"24\" class=\"tv-cap\">{WebUtility.HtmlEncode(herLine)}</text>");
+        if (Tracks)
+            sb.Append($"<text x=\"14\" y=\"{F(h - 14)}\" class=\"tv-cap you\">You: {Angles.Three(s.OwnCourse)}, {s.OwnSpeed.ToString("0.#", CultureInfo.InvariantCulture)} kn</text>");
+        if (cpaText is not null)
+            sb.Append($"<text x=\"{F(w - 14)}\" y=\"{F(h - 14)}\" text-anchor=\"end\" class=\"tv-cap\">{WebUtility.HtmlEncode(cpaText)}</text>");
+
+        sb.Append("</g></svg>");
+        return sb.ToString();
+    }
+}

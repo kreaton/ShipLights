@@ -1,0 +1,76 @@
+@page "/cheatsheet"
+
+<PageTitle>Cheat sheet · Ship Lights</PageTitle>
+
+<h1>Cheat sheet</h1>
+<p class="lede">Every vessel from four directions. On her starboard side you see her bow pointing right; on her port side, left.</p>
+
+<div class="aspect-head">
+    @foreach (var (name, _) in Views)
+    {
+        <span>@name</span>
+    }
+</div>
+
+@foreach (var group in Rows.GroupBy(r => r.Vessel.Kind))
+{
+    var info = Kinds.Of(group.Key);
+    <section class="sheet-kind">
+        <h2>@info.Name <span class="rule">@info.Rule</span></h2>
+        <p class="hint">@info.Hint</p>
+        @foreach (var row in group)
+        {
+            <div class="sheet-row">
+                <div class="sheet-label">@row.Label</div>
+                <div class="sheet-views">
+                    @foreach (var (name, theta) in Views)
+                    {
+                        <figure>
+                            <LightScene Picture="Projection.Of(row.Vessel, theta)" Compact="true" />
+                            <figcaption>@name</figcaption>
+                        </figure>
+                    }
+                </div>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private static readonly (string, double)[] Views =
+    [
+        ("From ahead", 0), ("Her starboard side", 60), ("Her port side", 300), ("From astern", 180),
+    ];
+
+    private sealed record Row(string Label, Vessel Vessel);
+
+    private static readonly Row[] Rows =
+    [
+        new("30 m", new(VesselKind.Power, 30, true)),
+        new("Under 12 m", new(VesselKind.Power, 9, true, Variant: 1)),
+        new("150 m", new(VesselKind.PowerLarge, 150, true)),
+        new("Sidelights and sternlight", new(VesselKind.Sailing, 15, true)),
+        new("Masthead tricolour", new(VesselKind.Sailing, 12, true, Variant: 1)),
+        new("With red over green", new(VesselKind.Sailing, 15, true, Variant: 2)),
+        new("Tow under 200 m", new(VesselKind.Towing, 30, true, TowLength: 150, TowedLength: 60)),
+        new("Tow over 200 m", new(VesselKind.Towing, 30, true, TowLength: 250, TowedLength: 60)),
+        new("Under 50 m, making way", new(VesselKind.Trawler, 30, true)),
+        new("50 m or more, making way", new(VesselKind.Trawler, 60, true, Variant: 1)),
+        new("Not making way", new(VesselKind.Trawler, 60, false, Variant: 1)),
+        new("Making way", new(VesselKind.Fishing, 20, true)),
+        new("Not making way", new(VesselKind.Fishing, 20, false)),
+        new("Making way", new(VesselKind.NotUnderCommand, 80, true)),
+        new("Not making way", new(VesselKind.NotUnderCommand, 80, false)),
+        new("Under 50 m, making way", new(VesselKind.RestrictedManoeuvre, 35, true)),
+        new("Not making way", new(VesselKind.RestrictedManoeuvre, 35, false)),
+        new("Making way, obstruction to starboard", new(VesselKind.Dredger, 80, true)),
+        new("Not making way, obstruction to starboard", new(VesselKind.Dredger, 80, false)),
+        new("250 m", new(VesselKind.ConstrainedByDraught, 250, true)),
+        new("Under way", new(VesselKind.Pilot, 18, true)),
+        new("30 m", new(VesselKind.Hovercraft, 30, true)),
+        new("Under 50 m", new(VesselKind.Anchored, 30, false)),
+        new("50 m or more", new(VesselKind.Anchored, 120, false)),
+        new("Under 50 m", new(VesselKind.Aground, 30, false)),
+        new("50 m or more", new(VesselKind.Aground, 120, false)),
+    ];
+}

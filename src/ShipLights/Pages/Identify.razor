@@ -1,0 +1,164 @@
+@page "/"
+@inject QuizService Quiz
+
+<PageTitle>Identify · Ship Lights</PageTitle>
+
+<div class="page-head">
+    <h1>What do you see?</h1>
+    <div class="score" title="Right answers this session">
+        <span>Vessel <b>@Quiz.Kind</b></span>
+        <span>Heading <b>@Quiz.Motion</b></span>
+        <span>Action <b>@Quiz.Action</b></span>
+        <span>Streak <b>@Quiz.Streak</b></span>
+    </div>
+</div>
+
+<div class="quiz-grid">
+    <section class="scene-col">
+        <div class="hud">
+            <span>You: power-driven vessel, course <b>@Angles.Three(s.OwnCourse)</b>, @Kn(s.OwnSpeed)</span>
+            <span>Lights bearing <b>@Angles.Three(s.Bearing)</b>, @Rules.RelativeBearingText(s.RelativeBearing), @Nm(s.Range)</span>
+        </div>
+        <LightScene Picture="picture" Labels="revealed" />
+        <p class="note">She is getting closer and her bearing is hardly changing: assume there is a risk of collision.</p>
+    </section>
+
+    <section class="q-col">
+        <div class="q">
+            <h2><span class="qn">1</span> What is she?</h2>
+            <div class="choices">
+                @foreach (var k in kindOptions)
+                {
+                    var kind = k;
+                    <button class="choice @State(pickKind == kind, accepted.Kinds.Contains(kind))" disabled="@revealed" @onclick="() => pickKind = kind">@Kinds.Of(kind).Name</button>
+                }
+            </div>
+        </div>
+        <div class="q">
+            <h2><span class="qn">2</span> Which way is she going?</h2>
+            <div class="choices">
+                @foreach (var m in Enum.GetValues<Motion>())
+                {
+                    var motion = m;
+                    <button class="choice @State(pickMotion == motion, accepted.Motions.Contains(motion))" disabled="@revealed" @onclick="() => pickMotion = motion">@Rules.Text(motion)</button>
+                }
+            </div>
+        </div>
+        <div class="q">
+            <h2><span class="qn">3</span> What do you do?</h2>
+            <div class="choices">
+                @foreach (var a in actionOptions)
+                {
+                    var action = a;
+                    <button class="choice @State(pickAction == action, accepted.Actions.Contains(action))" disabled="@revealed" @onclick="() => pickAction = action">@Rules.Text(action)</button>
+                }
+            </div>
+        </div>
+        <div class="actions">
+            @if (!revealed)
+            {
+                <button class="primary" disabled="@(pickKind is null || pickMotion is null || pickAction is null)" @onclick="Check">Check</button>
+                <button class="ghost" @onclick="Reveal">Show me</button>
+            }
+            else
+            {
+                <button class="primary" @onclick="Next">Next situation →</button>
+            }
+        </div>
+    </section>
+</div>
+
+@if (revealed)
+{
+    var v = s.Vessel;
+    var info = v.Info;
+    var shown = accepted.Kinds.Where(k => k != v.Kind).Select(k => Kinds.Of(k).Name).ToList();
+    <section class="reveal">
+        <TopView Scenario="s" />
+        <div class="explain">
+            <h2>@Mark(pickKind is { } pk && accepted.Kinds.Contains(pk)) @info.Name</h2>
+            <p class="desc">@v.Describe(). <span class="rule">@info.Rule</span></p>
+            <p>@info.Lights</p>
+            <p class="hint">@info.Hint</p>
+            <p>From where you are you see: @string.Join(", ", picture.Lights.OrderByDescending(l => l.Z).Select(l => l.Light.Name.ToLowerInvariant())).</p>
+            @if (shown.Count > 0)
+            {
+                <p class="lookalike">From this angle she looks exactly like: @string.Join("; ", shown). Those answers count too.</p>
+            }
+
+            <h3>@Mark(pickMotion is { } pm && accepted.Motions.Contains(pm)) @Rules.Text(s.Motion)</h3>
+            <p>
+                @if (v.Moving)
+                {
+                    <text>She is heading @Angles.Three(s.Heading) at @Kn(s.Speed). You are @Rules.Aspect(s.Theta).</text>
+                }
+                else
+                {
+                    <text>She has no way on, so her lights show no sidelights or sternlight to judge a heading by. You are @Rules.Aspect(s.Theta).</text>
+                }
+            </p>
+
+            <h3>@Mark(pickAction is { } pa && accepted.Actions.Contains(pa)) @Rules.Text(s.Actions[0]) <span class="rule">@Rules.Rule(s.Actions[0])</span></h3>
+            <p>@Rules.Explain(s.Actions[0], v.Kind)</p>
+            @if (pickAction is { } chosen && !accepted.Actions.Contains(chosen))
+            {
+                <p class="wrong-note"><b>@Rules.Text(chosen)</b>: @Rules.Explain(chosen, v.Kind)</p>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    private Scenario s = default!;
+    private Picture picture = default!;
+    private Accepted accepted = default!;
+    private List<VesselKind> kindOptions = [];
+    private List<OwnAction> actionOptions = [];
+    private VesselKind? pickKind;
+    private Motion? pickMotion;
+    private OwnAction? pickAction;
+    private bool revealed;
+
+    protected override void OnInitialized() => Next();
+
+    private void Next()
+    {
+        s = Quiz.Next();
+        picture = s.Picture;
+        accepted = Accepted.For(s);
+        kindOptions = Quiz.Generator.KindOptions(s, accepted);
+        actionOptions = Enum.GetValues<OwnAction>().ToList();
+        pickKind = null;
+        pickMotion = null;
+        pickAction = null;
+        revealed = false;
+    }
+
+    private void Check()
+    {
+        var k = pickKind is { } pk && accepted.Kinds.Contains(pk);
+        var m = pickMotion is { } pm && accepted.Motions.Contains(pm);
+        var a = pickAction is { } pa && accepted.Actions.Contains(pa);
+        Quiz.Kind.Add(k);
+        Quiz.Motion.Add(m);
+        Quiz.Action.Add(a);
+        Quiz.Streak = k && m && a ? Quiz.Streak + 1 : 0;
+        revealed = true;
+    }
+
+    private void Reveal()
+    {
+        Quiz.Streak = 0;
+        revealed = true;
+    }
+
+    private string State(bool picked, bool right) =>
+        !revealed ? (picked ? "picked" : "")
+        : right ? (picked ? "right picked" : "right")
+        : picked ? "wrong picked" : "dim";
+
+    private string Mark(bool ok) => ok ? "✓" : "✗";
+
+    private static string Kn(double kn) => kn.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " kn";
+    private static string Nm(double nm) => nm.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " nm";
+}

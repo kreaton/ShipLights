@@ -1,0 +1,23 @@
+@inherits LayoutComponentBase
+
+<div class="shell">
+    <header class="topbar">
+        <NavLink href="" class="brand" Match="NavLinkMatch.All">
+            <span class="brand-mark" aria-hidden="true"><span class="dot r"></span><span class="dot w"></span><span class="dot g"></span></span>
+            <span class="brand-text">Ship Lights</span>
+        </NavLink>
+        <nav class="topnav" aria-label="Main">
+            <NavLink href="" Match="NavLinkMatch.All">Identify</NavLink>
+            <NavLink href="pick">Pick the lights</NavLink>
+            <NavLink href="explore">Explore</NavLink>
+            <NavLink href="cheatsheet">Cheat sheet</NavLink>
+        </nav>
+    </header>
+    <main class="content">
+        @Body
+    </main>
+    <footer class="footer">
+        Training aid only. Always refer to the COLREGs (International Regulations for Preventing Collisions at Sea, 1972, as amended).
+        Light positions and heights are typical, not to scale.
+    </footer>
+</div>

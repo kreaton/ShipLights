@@ -1,0 +1,90 @@
+@page "/pick"
+@inject QuizService Quiz
+
+<PageTitle>Pick the lights · Ship Lights</PageTitle>
+
+<div class="page-head">
+    <h1>Which lights do you see?</h1>
+    <div class="score"><span>Right <b>@Quiz.Pick</b></span></div>
+</div>
+
+<div class="pick-top">
+    <TopView Scenario="s" Sectors="revealed" />
+    <div class="situation">
+        <h2>The situation</h2>
+        <p class="desc">@s.Vessel.Describe().</p>
+        <p>
+            You are on course <b>@Angles.Three(s.OwnCourse)</b>. She bears <b>@Angles.Three(s.Bearing)</b>, @Rules.RelativeBearingText(s.RelativeBearing),
+            @(s.Vessel.Moving ? $"heading {Angles.Three(s.Heading)}." : $"with her bow towards {Angles.Three(s.Heading)}.")
+        </p>
+        <p class="note">Tap the picture you would see from your bridge.</p>
+        @if (revealed)
+        {
+            var info = s.Vessel.Info;
+            <h3>@(rightPick ? "✓ Right" : "✗ Not that one") <span class="rule">@info.Rule</span></h3>
+            <p>You are @Rules.Aspect(s.Theta). @info.Lights</p>
+            <p class="hint">@info.Hint</p>
+            <button class="primary" @onclick="Next">Next situation →</button>
+        }
+    </div>
+</div>
+
+<div class="pick-grid">
+    @for (var i = 0; i < options.Count; i++)
+    {
+        var index = i;
+        var p = options[i];
+        var right = p.Signature == s.Picture.Signature;
+        var css = !revealed ? "" : right ? "right" : index == picked ? "wrong" : "dim";
+        <button class="pick @css" disabled="@revealed" @onclick="() => Choose(index)" aria-label="Option @(index + 1)">
+            <LightScene Picture="p" Compact="true" Labels="revealed && right" />
+            @if (revealed && !right)
+            {
+                <span class="pick-cap">@Caption(p)</span>
+            }
+        </button>
+    }
+</div>
+
+@code {
+    private Scenario s = default!;
+    private List<Picture> options = [];
+    private bool revealed;
+    private bool rightPick;
+    private int picked = -1;
+
+    protected override void OnInitialized() => Next();
+
+    private void Next()
+    {
+        s = Quiz.Next();
+        options = Quiz.Generator.PictureOptions(s);
+        revealed = false;
+        picked = -1;
+    }
+
+    private void Choose(int index)
+    {
+        picked = index;
+        rightPick = options[index].Signature == s.Picture.Signature;
+        Quiz.Pick.Add(rightPick);
+        revealed = true;
+    }
+
+    private string Caption(Picture p)
+    {
+        var who = p.Vessel.Kind == s.Vessel.Kind ? "Her" : Kinds.Of(p.Vessel.Kind).Name;
+        var way = p.Vessel.Info.CanStop && p.Vessel.MakingWay != s.Vessel.MakingWay ? (p.Vessel.MakingWay ? ", making way" : ", not making way") : "";
+        return $"{who}{way}, seen {View(p.Theta)}";
+    }
+
+    private static string View(double theta)
+    {
+        var t = Angles.Signed(theta);
+        var a = Math.Abs(t);
+        if (a <= Arcs.HeadOn) return "from ahead";
+        if (a >= 160) return "from astern";
+        var side = t > 0 ? "starboard" : "port";
+        return a < 70 ? $"on her {side} bow" : a <= 112.5 ? $"from her {side} beam" : $"on her {side} quarter";
+    }
+}

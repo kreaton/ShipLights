@@ -1,0 +1,94 @@
+@using System.Globalization
+@using System.Net
+@using System.Text
+@* The night view: her lights on a black background, drawn as an SVG string so the numbers are culture-invariant. *@
+@((MarkupString)Render())
+
+@code {
+    [Parameter, EditorRequired] public Picture Picture { get; set; } = default!;
+
+    /// <summary>Name each light (after answering, and on the study pages).</summary>
+    [Parameter] public bool Labels { get; set; }
+
+    /// <summary>Small version for answer cards and the cheat sheet.</summary>
+    [Parameter] public bool Compact { get; set; }
+
+    private static int counter;
+    private readonly string id = "ls" + Interlocked.Increment(ref counter);
+
+    private static string F(double d) => d.ToString("0.#", CultureInfo.InvariantCulture);
+
+    public static string Hex(LightColour c) => c switch
+    {
+        LightColour.White => "#fff6dc",
+        LightColour.Red => "#ff2d20",
+        LightColour.Green => "#19ff8c",
+        _ => "#ffc21a",
+    };
+
+    private static string Core(LightColour c) => c switch
+    {
+        LightColour.White => "#ffffff",
+        LightColour.Red => "#ffc4bc",
+        LightColour.Green => "#d0ffe6",
+        _ => "#fff2bd",
+    };
+
+    private string Render()
+    {
+        double w = Compact ? 400 : 800, h = Compact ? 250 : 440;
+        var baseY = h * 0.86;
+        var sxScale = Math.Min(0.8 * w / Math.Max(Picture.Span, 1), Compact ? 30 : 60);
+        var zScale = Math.Min(0.72 * h / Math.Max(Picture.MaxZ, 1), Compact ? 55 : 100);
+        double glow = Compact ? 12 : 18, core = Compact ? 2.6 : 3.6;
+
+        var sb = new StringBuilder();
+        sb.Append($"<svg class=\"scene{(Compact ? " compact" : "")}\" viewBox=\"0 0 {F(w)} {F(h)}\" role=\"img\" aria-label=\"Navigation lights at night\">");
+        sb.Append("<defs>");
+        foreach (var c in Enum.GetValues<LightColour>())
+        {
+            sb.Append($"<radialGradient id=\"{id}-{c}\"><stop offset=\"0\" stop-color=\"{Hex(c)}\" stop-opacity=\"1\"/>")
+              .Append($"<stop offset=\".3\" stop-color=\"{Hex(c)}\" stop-opacity=\".5\"/><stop offset=\"1\" stop-color=\"{Hex(c)}\" stop-opacity=\"0\"/></radialGradient>");
+        }
+        sb.Append("</defs>");
+        sb.Append($"<rect width=\"{F(w)}\" height=\"{F(h)}\" fill=\"#000\"/>");
+        sb.Append($"<line x1=\"0\" x2=\"{F(w)}\" y1=\"{F(baseY)}\" y2=\"{F(baseY)}\" stroke=\"#0a121c\" stroke-width=\"1\"/>");
+
+        var placed = Picture.Lights
+            .OrderByDescending(l => l.Depth)
+            .Select(l => (L: l, X: w / 2 + l.Sx * sxScale, Y: baseY - l.Z * zScale))
+            .ToList();
+
+        foreach (var (l, x, y) in placed)
+        {
+            var c = l.Light.Colour;
+            sb.Append(l.Light.Flashing ? "<g class=\"flash\">" : "<g>");
+            sb.Append($"<circle cx=\"{F(x)}\" cy=\"{F(y)}\" r=\"{F(glow)}\" fill=\"url(#{id}-{c})\"/>");
+            sb.Append($"<circle cx=\"{F(x)}\" cy=\"{F(y)}\" r=\"{F(core)}\" fill=\"{Core(c)}\"/>");
+            sb.Append("</g>");
+        }
+
+        if (placed.Count == 0)
+            sb.Append($"<text x=\"{F(w / 2)}\" y=\"{F(h / 2)}\" text-anchor=\"middle\" class=\"scene-empty\">No lights visible</text>");
+
+        if (Labels)
+        {
+            // Lights at the same height share a row: the leftmost one is labelled on its left, the rest on their right.
+            var rows = placed.GroupBy(p => Math.Round(p.L.Z / 0.3));
+            foreach (var row in rows)
+            {
+                var ordered = row.OrderBy(p => p.X).ToList();
+                for (var i = 0; i < ordered.Count; i++)
+                {
+                    var (l, x, y) = ordered[i];
+                    var left = ordered.Count > 1 && i == 0;
+                    var tx = left ? x - glow * 0.55 - 2 : x + glow * 0.55 + 2;
+                    sb.Append($"<text x=\"{F(tx)}\" y=\"{F(y + 4)}\" text-anchor=\"{(left ? "end" : "start")}\" class=\"scene-label\">{WebUtility.HtmlEncode(l.Light.Name)}</text>");
+                }
+            }
+        }
+
+        sb.Append("</svg>");
+        return sb.ToString();
+    }
+}
