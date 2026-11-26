@@ -33,6 +33,10 @@ Some pictures cannot be told apart. A single white light can be a sternlight, an
 
 Crossing and head-on situations are real collision courses: the two speeds are set by the sine rule so the bearing stays steady, and the plan view shows where you would meet. The answers follow COLREG Rules 13 (overtaking), 14 (head-on), 15–17 (crossing, give-way and stand-on) and 18 (who keeps out of whose way). For example, overtaking a sailing vessel means you give way because you are overtaking, and a vessel fishing on your port side still has priority over you.
 
+## Related app
+
+**[Maritime Trainer](https://github.com/kreaton/MaritimeTrainer)** ([try it](https://kreaton.github.io/MaritimeTrainer/)) covers the rest of what you see and hear at sea: ICS signal flags, Morse code, the phonetic alphabet, IALA buoyage, light characteristics (Fl, Oc, Q…) and sector lights.
+
 ## Caveats
 
 - This is a training aid. It does not replace the COLREGs (International Regulations for Preventing Collisions at Sea, 1972, as amended) or your national edition.
